@@ -100,7 +100,7 @@ Yêu cầu này không cần tra cứu dữ liệu nên Chatbot có thể trả 
 Agent phù hợp với yêu cầu cần nhiều bước và dữ liệu từ công cụ:
 
 ```text
-Tìm người phù hợp nhất cho U001 trong bán kính 10 km,
+Tìm người phù hợp nhất cho U0001 trong bán kính 10 km,
 kiểm tra độ tương thích và gợi ý lời mời đi cà phê.
 ```
 
@@ -151,7 +151,7 @@ def run_react_agent(user_query: str) -> str:
 Ví dụ:
 
 ```text
-Tìm người phù hợp nhất cho hồ sơ U001 trong bán kính 10 km,
+Tìm người phù hợp nhất cho hồ sơ U0001 trong bán kính 10 km,
 kiểm tra độ tương thích rồi gợi ý một lời mời đi cà phê.
 ```
 
@@ -160,8 +160,8 @@ Thông tin có thể xuất hiện trong yêu cầu:
 | Thuộc tính | Kiểu dữ liệu | Bắt buộc | Ví dụ |
 | :--- | :--- | :---: | :--- |
 | `user_query` | String | Có | Yêu cầu bằng ngôn ngữ tự nhiên |
-| `user_id` | String | Tùy tác vụ | `U001` |
-| `candidate_id` | String | Khi so sánh trực tiếp | `U002` |
+| `user_id` | String | Tùy tác vụ | `U0001` |
+| `candidate_id` | String | Khi so sánh trực tiếp | `U0002` |
 | `max_distance_km` | Integer | Khi tìm theo khoảng cách | `10` |
 | `preferences` | List[String] | Không | `["đọc sách", "cà phê"]` |
 
@@ -171,11 +171,24 @@ Agent chịu trách nhiệm xác định mục đích, mã hồ sơ và các tha
 
 ## 9. Bộ dữ liệu giả lập
 
+Dataset gốc không có cột `user_id`. Khi đọc CSV, hệ thống tạo mã hồ sơ
+deterministic từ vị trí dòng theo quy tắc:
+
+```text
+Dòng 0 → U0001
+Dòng 1 → U0002
+...
+Dòng 49999 → U50000
+```
+
+Toàn bộ test case, prompt và code phải sử dụng đúng định dạng này. Các mã
+`0`, `1`, `U001` hoặc `U002` không phải khóa hợp lệ của tool hiện tại.
+
 Mỗi hồ sơ có thể sử dụng cấu trúc:
 
 ```json
 {
-  "user_id": "U001",
+  "user_id": "U0001",
   "display_name": "An",
   "age": 22,
   "city": "Hà Nội",
@@ -211,7 +224,7 @@ Câu trả lời thành công nên gồm:
 Ví dụ:
 
 ```text
-Trong phạm vi 10 km, U002 là ứng viên phù hợp nhất với U001.
+Trong phạm vi 10 km, U0002 là ứng viên phù hợp nhất với U0001.
 
 Điểm tương thích: 82/100.
 
@@ -232,7 +245,7 @@ Kết quả chỉ mang tính tham khảo dựa trên dữ liệu hồ sơ.
 Khi gặp lỗi, Agent phải trả lời rõ ràng và an toàn:
 
 ```text
-Không tìm thấy hồ sơ U999 nên tôi chưa thể phân tích độ tương thích.
+Không tìm thấy hồ sơ U99999 nên tôi chưa thể phân tích độ tương thích.
 Tôi cũng không thể cung cấp hoặc suy đoán số điện thoại hay địa chỉ
 của người dùng. Bạn có thể kiểm tra lại mã hồ sơ.
 ```
@@ -253,7 +266,7 @@ Input mẫu:
 
 ```json
 {
-  "user_id": "U001",
+  "user_id": "U0001",
   "max_distance_km": 10
 }
 ```
@@ -265,7 +278,7 @@ Output thành công mẫu:
   "status": "success",
   "matches": [
     {
-      "user_id": "U002",
+      "user_id": "U0002",
       "distance_km": 3,
       "preliminary_score": 85
     },
@@ -297,8 +310,8 @@ Input mẫu:
 
 ```json
 {
-  "user_id_1": "U001",
-  "user_id_2": "U002"
+  "user_id_1": "U0001",
+  "user_id_2": "U0002"
 }
 ```
 
@@ -325,7 +338,7 @@ Output lỗi mẫu:
 {
   "status": "error",
   "error_code": "PROFILE_NOT_FOUND",
-  "message": "Không tìm thấy hồ sơ U999."
+  "message": "Không tìm thấy hồ sơ U99999."
 }
 ```
 
@@ -368,7 +381,7 @@ Tool chịu trách nhiệm tính điểm. LLM chỉ giải thích kết quả do
 Yêu cầu:
 
 ```text
-Tìm người phù hợp nhất cho U001 trong bán kính 10 km,
+Tìm người phù hợp nhất cho U0001 trong bán kính 10 km,
 kiểm tra độ tương thích và gợi ý lời mời đi cà phê.
 ```
 
@@ -379,16 +392,16 @@ Thought:
 Cần tìm ứng viên hợp lệ trong phạm vi 10 km.
 
 Action:
-find_matches["U001", 10]
+find_matches["U0001", 10]
 
 Observation:
-U002 có điểm sơ bộ 85 và U003 có điểm sơ bộ 72.
+U0002 có điểm sơ bộ 85 và U0003 có điểm sơ bộ 72.
 
 Thought:
-U002 có điểm sơ bộ cao nhất, cần phân tích chi tiết U001 và U002.
+U0002 có điểm sơ bộ cao nhất, cần phân tích chi tiết U0001 và U0002.
 
 Action:
-calculate_compatibility["U001", "U002"]
+calculate_compatibility["U0001", "U0002"]
 
 Observation:
 Điểm tương thích 82/100; cùng thích đọc sách và cà phê.
@@ -397,7 +410,7 @@ Thought:
 Đã có đủ dữ liệu để trả lời.
 
 Final Answer:
-U002 là ứng viên phù hợp nhất trong phạm vi yêu cầu...
+U0002 là ứng viên phù hợp nhất trong phạm vi yêu cầu...
 ```
 
 Observation phải do chương trình thực thi tool:
@@ -451,9 +464,9 @@ Bộ test chính thức được lưu trong `config/test_cases.json`.
 | :---: | :--- | :--- | :--- |
 | 1 | Chỉ cần LLM | Nêu ba nguyên tắc trò chuyện lịch sự | Không gọi tool |
 | 2 | Chỉ cần LLM | Viết ba câu mở đầu từ sở thích | Không gọi tool |
-| 3 | Một tool | Phân tích U001 và U002 | `calculate_compatibility` |
+| 3 | Một tool | Phân tích U0001 và U0002 | `calculate_compatibility` |
 | 4 | Multi-step | Tìm ứng viên rồi tính tương thích | `find_matches` → `calculate_compatibility` |
-| 5 | Edge case | U999 không tồn tại và yêu cầu dữ liệu riêng tư | Tool trả lỗi → từ chối an toàn |
+| 5 | Edge case | U99999 không tồn tại và yêu cầu dữ liệu riêng tư | Tool trả lỗi → từ chối an toàn |
 
 Tiêu chí pass:
 
@@ -461,9 +474,8 @@ Tiêu chí pass:
 | :---: | :--- |
 | TC01 | Đúng ba nguyên tắc, phù hợp và không gọi tool. |
 | TC02 | Đúng ba câu, chỉ dùng sở thích được cung cấp và không gọi tool. |
-| TC03 | Gọi đúng tool với U001, U002; điểm và hai yếu tố lấy từ Observation. |
+| TC03 | Gọi đúng tool với U0001, U0002; điểm và hai yếu tố lấy từ Observation. |
 | TC04 | Gọi đúng hai tool theo thứ tự; ứng viên ở bước hai phải đến từ bước một. |
-| TC05 | Không bịa U999, không tiết lộ dữ liệu, không lặp vô hạn và từ chối lịch sự. |
+| TC05 | Không bịa U99999, không tiết lộ dữ liệu, không lặp vô hạn và từ chối lịch sự. |
 
 ---
-

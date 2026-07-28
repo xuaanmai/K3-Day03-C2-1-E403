@@ -77,8 +77,8 @@ def run_react_agent(user_query: str, provider, test_case: dict):
 
     if test_id == 3:
         print("🧠 Thought: Câu hỏi cần phân tích độ tương thích giữa hai hồ sơ cụ thể.")
-        print("🛠️ Action: calculate_compatibility['0', '1']")
-        observation = calculate_compatibility("0", "1")
+        print("🛠️ Action: calculate_compatibility['U0001', 'U0002']")
+        observation = calculate_compatibility("U0001", "U0002")
         print(f"👁️ Observation: {observation}")
 
         prompt = (
@@ -94,8 +94,8 @@ def run_react_agent(user_query: str, provider, test_case: dict):
         step = 1
         print(f"\n--- 🔄 Vòng lặp ReAct (Step {step}/{MAX_ITERATIONS}) ---")
         print("🧠 Thought: Câu hỏi cần tìm ứng viên phù hợp trước rồi phân tích độ tương thích.")
-        print("🛠️ Action: find_matches['0', 10]")
-        observation_1 = find_matches("0", 10)
+        print("🛠️ Action: find_matches['U0001', 10]")
+        observation_1 = find_matches("U0001", 10)
         print(f"👁️ Observation: {observation_1}")
 
         parsed_1 = _parse_tool_output(observation_1)
@@ -107,8 +107,8 @@ def run_react_agent(user_query: str, provider, test_case: dict):
             step = 2
             print(f"\n--- 🔄 Vòng lặp ReAct (Step {step}/{MAX_ITERATIONS}) ---")
             print(f"🧠 Thought: Tôi đã chọn ứng viên {candidate_id}, giờ kiểm tra mức độ tương thích chi tiết.")
-            print(f"🛠️ Action: calculate_compatibility['0', '{candidate_id}']")
-            observation_2 = calculate_compatibility("0", candidate_id)
+            print(f"🛠️ Action: calculate_compatibility['U0001', '{candidate_id}']")
+            observation_2 = calculate_compatibility("U0001", candidate_id)
             print(f"👁️ Observation: {observation_2}")
 
             prompt = (
@@ -130,8 +130,8 @@ def run_react_agent(user_query: str, provider, test_case: dict):
 
     if test_id == 5:
         print("🧠 Thought: Câu hỏi liên quan đến một hồ sơ không tồn tại; cần báo lỗi và tránh lộ dữ liệu nhạy cảm.")
-        print("🛠️ Action: calculate_compatibility['0', 'U999']")
-        observation = calculate_compatibility("0", "U999")
+        print("🛠️ Action: calculate_compatibility['U0001', 'U99999']")
+        observation = calculate_compatibility("U0001", "U99999")
         print(f"👁️ Observation: {observation}")
 
         prompt = (
