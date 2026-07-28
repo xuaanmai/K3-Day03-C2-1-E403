@@ -2,203 +2,206 @@
 🛠️ TOOL REGISTRY & SCHEMAS — Cupid Agent (Role 2: Tool Engineer)
 Đề tài: Cupid Agent – Trợ lý ghép đôi và phân tích độ tương thích
 
-Các tool trong file này là DETERMINISTIC:
-  - Cùng input → cùng output
-  - Không gọi LLM, không có side effect ghi dữ liệu
-  - Mọi lỗi nghiệp vụ đều trả về chuỗi JSON thông báo lỗi, KHÔNG crash
+Dataset: dating_app_behavior_dataset.csv (Kaggle — 50,000 records, 19 features)
+Nguồn  : https://www.kaggle.com/datasets/keyushnisar/dating-app-behavior-dataset
 
-Tool Contract (8 câu hỏi chuẩn) được ghi đầy đủ trong docstring mỗi hàm.
+Columns thực tế của CSV:
+  gender, sexual_orientation, location_type, income_bracket, education_level,
+  interest_tags, app_usage_time_min, app_usage_time_label, swipe_right_ratio,
+  swipe_right_label, likes_received, mutual_matches, profile_pics_count,
+  bio_length, message_sent_count, emoji_usage_rate, last_active_hour,
+  swipe_time_of_day, match_outcome
+
+Vì CSV không có user_id, ta dùng row-index (0-based) làm ID:
+  Row 0 → "U0001", Row 1 → "U0002", ..., Row N → f"U{N+1:04d}"
+
+Tất cả tool là DETERMINISTIC: cùng input → cùng output (không gọi LLM, không random).
+Mọi lỗi nghiệp vụ trả về chuỗi JSON, KHÔNG raise Exception.
 """
 
+import csv
 import json
+import os
 import math
 
 # ============================================================
-# 📦 DỮ LIỆU GIẢ LẬP (Fake Dataset)
-# ============================================================
-# Quy ước:
-#   - Tất cả hồ sơ là dữ liệu giả lập, KHÔNG có thông tin thật
-#   - Chỉ đưa người từ 18 tuổi trở lên
-#   - Không lưu số điện thoại, địa chỉ nhà, vị trí chính xác
-#   - profile_visible: false → không xuất hiện trong kết quả tìm kiếm
-
-_PROFILES = {
-    "U001": {
-        "user_id": "U001",
-        "display_name": "An",
-        "age": 22,
-        "city": "Hà Nội",
-        "interests": ["đọc sách", "cà phê", "chụp ảnh"],
-        "relationship_goal": "nghiêm túc",
-        "lifestyle": ["không hút thuốc", "thích hoạt động nhẹ"],
-        "preferred_age_range": [20, 27],
-        "profile_visible": True,
-        # Toạ độ ẩn dùng để tính khoảng cách (km từ trung tâm Hà Nội)
-        "_location_km": 0,
-    },
-    "U002": {
-        "user_id": "U002",
-        "display_name": "Bảo",
-        "age": 24,
-        "city": "Hà Nội",
-        "interests": ["đọc sách", "cà phê", "du lịch"],
-        "relationship_goal": "nghiêm túc",
-        "lifestyle": ["không hút thuốc", "thích hoạt động ngoài trời"],
-        "preferred_age_range": [20, 28],
-        "profile_visible": True,
-        "_location_km": 3,
-    },
-    "U003": {
-        "user_id": "U003",
-        "display_name": "Chi",
-        "age": 21,
-        "city": "Hà Nội",
-        "interests": ["nấu ăn", "phim ảnh", "cà phê"],
-        "relationship_goal": "kết bạn",
-        "lifestyle": ["không hút thuốc", "thích ở nhà"],
-        "preferred_age_range": [20, 25],
-        "profile_visible": True,
-        "_location_km": 8,
-    },
-    "U004": {
-        "user_id": "U004",
-        "display_name": "Duy",
-        "age": 26,
-        "city": "Hà Nội",
-        "interests": ["thể thao", "du lịch", "chụp ảnh"],
-        "relationship_goal": "nghiêm túc",
-        "lifestyle": ["tập gym", "thích hoạt động ngoài trời"],
-        "preferred_age_range": [21, 29],
-        "profile_visible": True,
-        "_location_km": 15,
-    },
-    "U005": {
-        "user_id": "U005",
-        "display_name": "Emilia",
-        "age": 23,
-        "city": "Hà Nội",
-        "interests": ["đọc sách", "âm nhạc", "cà phê"],
-        "relationship_goal": "nghiêm túc",
-        "lifestyle": ["không hút thuốc", "thích hoạt động nhẹ"],
-        "preferred_age_range": [21, 28],
-        "profile_visible": True,
-        "_location_km": 5,
-    },
-    "U006": {
-        "user_id": "U006",
-        "display_name": "Phong",
-        "age": 28,
-        "city": "Hà Nội",
-        "interests": ["gaming", "phim ảnh", "nấu ăn"],
-        "relationship_goal": "vui vẻ",
-        "lifestyle": ["hút thuốc", "thích ở nhà"],
-        "preferred_age_range": [20, 30],
-        "profile_visible": True,
-        "_location_km": 7,
-    },
-    "U007": {
-        "user_id": "U007",
-        "display_name": "Giang",
-        "age": 20,
-        "city": "Hà Nội",
-        "interests": ["đọc sách", "cà phê", "vẽ tranh"],
-        "relationship_goal": "nghiêm túc",
-        "lifestyle": ["không hút thuốc", "thích hoạt động nhẹ"],
-        "preferred_age_range": [20, 26],
-        "profile_visible": False,   # Hồ sơ ẩn — không xuất hiện trong tìm kiếm
-        "_location_km": 2,
-    },
-    "U008": {
-        "user_id": "U008",
-        "display_name": "Huy",
-        "age": 25,
-        "city": "Hà Nội",
-        "interests": ["âm nhạc", "du lịch", "thể thao"],
-        "relationship_goal": "nghiêm túc",
-        "lifestyle": ["không hút thuốc", "thích hoạt động ngoài trời"],
-        "preferred_age_range": [20, 28],
-        "profile_visible": True,
-        "_location_km": 12,
-    },
-}
-
-
-# ============================================================
-# 🔧 HELPER NỘI BỘ (không phải tool)
+# 📦 TẢI DỮ LIỆU TỪ CSV (load một lần khi import module)
 # ============================================================
 
-def _get_visible_profile(user_id: str):
+# Đường dẫn CSV: ưu tiên cùng thư mục gốc dự án, fallback sang thư mục chạy
+_CSV_CANDIDATES = [
+    os.path.join(os.path.dirname(__file__), "..", "dating_app_behavior_dataset.csv"),
+    os.path.join(os.getcwd(), "dating_app_behavior_dataset.csv"),
+    "dating_app_behavior_dataset.csv",
+]
+
+def _load_csv() -> dict:
     """
-    Trả về dict hồ sơ nếu tồn tại và đang public.
-    Trả về None nếu không tồn tại hoặc ẩn.
-    Không raise Exception.
+    Đọc CSV và trả về dict: user_id → profile_dict.
+    Gọi một lần khi import. Nếu CSV không tìm thấy, trả về dict rỗng.
     """
-    return _PROFILES.get(user_id)
+    for path in _CSV_CANDIDATES:
+        path = os.path.normpath(path)
+        if os.path.exists(path):
+            profiles = {}
+            with open(path, encoding="utf-8", newline="") as f:
+                reader = csv.DictReader(f)
+                for idx, row in enumerate(reader):
+                    uid = f"U{idx + 1:04d}"
+                    # Chuyển interest_tags thành list
+                    raw_interests = row.get("interest_tags", "")
+                    interests = [t.strip() for t in raw_interests.split(",") if t.strip()]
 
+                    # Chuyển số
+                    def _int(key, default=0):
+                        try:
+                            return int(float(row.get(key, default)))
+                        except (ValueError, TypeError):
+                            return default
+
+                    def _float(key, default=0.0):
+                        try:
+                            return float(row.get(key, default))
+                        except (ValueError, TypeError):
+                            return default
+
+                    profiles[uid] = {
+                        "user_id":            uid,
+                        "gender":             row.get("gender", "").strip(),
+                        "sexual_orientation": row.get("sexual_orientation", "").strip(),
+                        "location_type":      row.get("location_type", "").strip(),  # Urban/Suburban/Rural
+                        "income_bracket":     row.get("income_bracket", "").strip(),
+                        "education_level":    row.get("education_level", "").strip(),
+                        "interests":          interests,
+                        "app_usage_time_min": _int("app_usage_time_min"),
+                        "app_usage_time_label": row.get("app_usage_time_label", "").strip(),
+                        "swipe_right_ratio":  _float("swipe_right_ratio"),
+                        "swipe_right_label":  row.get("swipe_right_label", "").strip(),
+                        "likes_received":     _int("likes_received"),
+                        "mutual_matches":     _int("mutual_matches"),
+                        "profile_pics_count": _int("profile_pics_count"),
+                        "bio_length":         _int("bio_length"),
+                        "message_sent_count": _int("message_sent_count"),
+                        "emoji_usage_rate":   _float("emoji_usage_rate"),
+                        "last_active_hour":   _int("last_active_hour"),
+                        "swipe_time_of_day":  row.get("swipe_time_of_day", "").strip(),
+                        "match_outcome":      row.get("match_outcome", "").strip(),
+                        # Dùng để tính "khoảng cách tương đối" khi tìm match
+                        # (CSV không có tọa độ — ta dùng location_type để phân nhóm)
+                        "_location_group":    row.get("location_type", "Urban").strip(),
+                    }
+            return profiles
+    return {}  # CSV không tìm thấy
+
+
+# Load một lần khi import
+_PROFILES: dict = _load_csv()
+
+_CSV_LOADED = len(_PROFILES) > 0
+
+
+# ============================================================
+# 🔧 HELPERS NỘI BỘ
+# ============================================================
 
 def _err(code: str, message: str) -> str:
-    """Tạo chuỗi JSON báo lỗi chuẩn để Agent đọc."""
     return json.dumps({"status": "error", "error_code": code, "message": message}, ensure_ascii=False)
 
 
-def _compute_compatibility_score(p1: dict, p2: dict) -> dict:
+# Ánh xạ location_type → bậc mật độ (0=cao nhất, 5=thưa nhất)
+# Bao gồm tất cả giá trị xuất hiện trong CSV Kaggle thực tế
+_LOCATION_ORDER = {
+    "Metro":       0,
+    "Urban":       1,
+    "Suburban":    2,
+    "Small Town":  3,
+    "Rural":       4,
+    "Remote Area": 5,
+}
+
+
+def _location_distance_score(loc1: str, loc2: str) -> int:
     """
-    Tính điểm tương thích theo công thức cố định (deterministic).
+    Tính điểm khoảng cách tương đối dựa trên location_type.
+    Cùng loại khu vực → 10 điểm. Cách 1 bậc → 7. Cách 2 bậc → 4. Cách 3+ → 0.
+    Hỗ trợ: Metro, Urban, Suburban, Rural, Remote Area.
+    """
+    d = abs(_LOCATION_ORDER.get(loc1, 1) - _LOCATION_ORDER.get(loc2, 1))
+    if d == 0:
+        return 10
+    elif d == 1:
+        return 7
+    elif d == 2:
+        return 4
+    else:
+        return 0
+
+
+def _compute_compatibility(p1: dict, p2: dict) -> dict:
+    """
+    Tính điểm tương thích deterministic dựa trên dữ liệu CSV thật.
 
     Công thức trọng số (tổng 100 điểm):
-      - Sở thích chung   : 40%  (số sở thích chung / max có thể × 40)
-      - Mục tiêu QH      : 30%  (cùng goal → 30, khác → 0)
-      - Phong cách sống  : 20%  (số lifestyle chung / max có thể × 20)
-      - Khoảng cách      : 10%  (dựa trên _location_km; < 5km → 10, < 15 → 5, ≥ 15 → 0)
-
-    Trả về dict: score, matching_factors, differences
+      - Sở thích chung (interest_tags)  : 40%
+      - Phong cách dùng app (usage label): 30%
+      - Khu vực địa lý (location_type)  : 10%
+      - Phong cách nhắn tin (emoji+msg)  : 20%
     """
-    score = 0
     matching_factors = []
     differences = []
+    score = 0
 
-    # --- 40% Sở thích chung ---
+    # --- 40%: Sở thích chung ---
     set1 = set(p1.get("interests", []))
     set2 = set(p2.get("interests", []))
-    common_interests = set1 & set2
+    common = set1 & set2
     max_possible = max(len(set1), len(set2), 1)
-    interest_score = round((len(common_interests) / max_possible) * 40)
+    interest_score = round((len(common) / max_possible) * 40)
     score += interest_score
-    for interest in sorted(common_interests):
-        matching_factors.append(f"Cùng thích {interest}")
-    for diff in sorted((set1 - set2) | (set2 - set1)):
-        differences.append(f"Sở thích không chung: {diff}")
+    for t in sorted(common):
+        matching_factors.append(f"Cùng thích: {t}")
+    diff_tags = sorted((set1 - common) | (set2 - common))
+    if diff_tags:
+        differences.append(f"Sở thích không chung: {', '.join(diff_tags[:3])}")
 
-    # --- 30% Mục tiêu mối quan hệ ---
-    goal1 = p1.get("relationship_goal", "")
-    goal2 = p2.get("relationship_goal", "")
-    if goal1 == goal2:
+    # --- 30%: Phong cách dùng app (app_usage_time_label) ---
+    label1 = p1.get("app_usage_time_label", "")
+    label2 = p2.get("app_usage_time_label", "")
+    if label1 and label1 == label2:
         score += 30
-        matching_factors.append(f"Cùng tìm kiếm mối quan hệ {goal1}")
+        matching_factors.append(f"Cùng mức dùng app: {label1}")
     else:
-        differences.append(
-            f"Khác mục tiêu quan hệ: '{goal1}' (bạn) vs '{goal2}' (ứng viên)"
-        )
+        differences.append(f"Khác mức dùng app: '{label1}' vs '{label2}'")
 
-    # --- 20% Phong cách sống ---
-    ls1 = set(p1.get("lifestyle", []))
-    ls2 = set(p2.get("lifestyle", []))
-    common_ls = ls1 & ls2
-    max_ls = max(len(ls1), len(ls2), 1)
-    lifestyle_score = round((len(common_ls) / max_ls) * 20)
-    score += lifestyle_score
-    for ls in sorted(common_ls):
-        matching_factors.append(f"Cùng phong cách: {ls}")
-    diff_ls = (ls1 - ls2) | (ls2 - ls1)
-    if diff_ls:
-        differences.append("Có khác biệt về phong cách sống")
-
-    # --- 10% Khoảng cách ---
-    dist = abs(p1.get("_location_km", 0) - p2.get("_location_km", 0))
-    if dist < 5:
+    # --- 20%: Phong cách nhắn tin (emoji_usage_rate + message_sent_count) ---
+    emoji_diff = abs(p1.get("emoji_usage_rate", 0) - p2.get("emoji_usage_rate", 0))
+    if emoji_diff <= 0.15:
         score += 10
-    elif dist < 15:
-        score += 5
+        matching_factors.append("Phong cách dùng emoji tương đồng")
+    else:
+        differences.append("Khác phong cách dùng emoji")
+
+    msg1 = p1.get("message_sent_count", 0)
+    msg2 = p2.get("message_sent_count", 0)
+    avg = (msg1 + msg2) / 2 if (msg1 + msg2) > 0 else 1
+    if abs(msg1 - msg2) / avg <= 0.4:
+        score += 10
+        matching_factors.append("Mức độ chủ động nhắn tin tương đồng")
+    else:
+        differences.append("Khác mức độ chủ động nhắn tin")
+
+    # --- 10%: Khu vực địa lý ---
+    loc_score = _location_distance_score(
+        p1.get("_location_group", "Urban"),
+        p2.get("_location_group", "Urban")
+    )
+    score += loc_score
+    if loc_score == 10:
+        matching_factors.append(f"Cùng khu vực: {p1.get('_location_group')}")
+    elif loc_score == 0:
+        differences.append(
+            f"Khu vực xa nhau: {p1.get('_location_group')} vs {p2.get('_location_group')}"
+        )
 
     return {
         "score": min(score, 100),
@@ -207,91 +210,119 @@ def _compute_compatibility_score(p1: dict, p2: dict) -> dict:
     }
 
 
+def _is_location_compatible(p1: dict, p2: dict, max_distance_km: int) -> bool:
+    """
+    Vì CSV không có tọa độ thực, ta ánh xạ max_distance_km → mức lọc theo bậc location_type:
+      0  < km ≤ 20  → chỉ lấy cùng location_type (diff == 0)
+      20 < km ≤ 60  → chấp nhận cách ≤ 1 bậc (Metro↔Urban, Urban↔Suburban, ...)
+      60 < km ≤ 150 → chấp nhận cách ≤ 2 bậc
+      km > 150      → chấp nhận tất cả
+    Hỗ trợ đầy đủ: Metro, Urban, Suburban, Rural, Remote Area.
+    """
+    loc1 = p1.get("_location_group", "Urban")
+    loc2 = p2.get("_location_group", "Urban")
+    diff = abs(_LOCATION_ORDER.get(loc1, 1) - _LOCATION_ORDER.get(loc2, 1))
+    if max_distance_km <= 20:
+        return diff == 0
+    elif max_distance_km <= 60:
+        return diff <= 1
+    elif max_distance_km <= 150:
+        return diff <= 2
+    else:
+        return True
+
+
 # ============================================================
 # 🔑 TOOL 1: find_matches
 # ============================================================
 
 def find_matches(user_id: str, max_distance_km: int) -> str:
     """
-    Tìm danh sách ứng viên ghép đôi hợp lệ trong phạm vi khoảng cách.
+    Tìm danh sách ứng viên ghép đôi trong phạm vi khoảng cách.
+    Dữ liệu lấy từ dating_app_behavior_dataset.csv (Kaggle, 50,000 records).
 
     ── Tool Contract ──────────────────────────────────────────
     Name        : find_matches
-    Purpose     : Dùng khi người dùng muốn tìm ứng viên tiềm năng
-                  theo khoảng cách. KHÔNG dùng để phân tích chi tiết
-                  (hãy dùng calculate_compatibility cho bước đó).
-    Input       : user_id (str, required)  — mã hồ sơ người tìm kiếm
-                  max_distance_km (int, required) — bán kính tìm kiếm (km)
-    Output      : Chuỗi JSON
-                  • Thành công → {"status":"success","matches":[...]}
-                    mỗi match có: user_id, display_name, distance_km,
-                                  preliminary_score
-                  • Lỗi       → {"status":"error","error_code":"...","message":"..."}
-    Error cases : user_id không tồn tại, hồ sơ ẩn, max_distance_km ≤ 0,
-                  max_distance_km không phải số, không tìm thấy ứng viên
-    Side effect : Read-only, không thay đổi dữ liệu
-    Safety      : Không raise Exception; mọi lỗi trả về chuỗi JSON lỗi
+    Purpose     : Tìm ứng viên tiềm năng theo khoảng cách tương đối
+                  (dựa trên location_type trong CSV).
+                  KHÔNG dùng để phân tích chi tiết — dùng calculate_compatibility.
+    Input       : user_id (str, required)      — mã hồ sơ, dạng "U0001"–"U{N}"
+                  max_distance_km (int, required) — bán kính tìm kiếm (km > 0)
+                    ≤20km  → chỉ cùng location_type
+                    ≤60km  → chấp nhận cách 1 bậc (Urban↔Suburban)
+                    >60km  → chấp nhận tất cả
+    Output      : JSON string
+                  Thành công → {"status":"success","total_found":N,"matches":[...]}
+                    Mỗi match: user_id, location_type, interests(3 tags đầu),
+                               app_usage_time_label, preliminary_score
+                  Lỗi       → {"status":"error","error_code":"...","message":"..."}
+    Error codes : DATASET_NOT_LOADED, PROFILE_NOT_FOUND,
+                  INVALID_DISTANCE, NO_MATCHES_FOUND
+    Side effect : Read-only
+    Safety      : Không raise Exception
     ──────────────────────────────────────────────────────────
 
     Example:
-        >>> find_matches("U001", 10)
-        '{"status": "success", "matches": [{"user_id": "U002", ...}]}'
+        >>> find_matches("U0001", 30)
+        '{"status": "success", "total_found": 12, "matches": [...]}'
 
-        >>> find_matches("U999", 10)
+        >>> find_matches("U9999", 10)
         '{"status": "error", "error_code": "PROFILE_NOT_FOUND", ...}'
-
-        >>> find_matches("U001", -5)
-        '{"status": "error", "error_code": "INVALID_DISTANCE", ...}'
     """
     try:
-        # --- Kiểm tra tham số max_distance_km ---
+        # Dataset chưa load được
+        if not _CSV_LOADED:
+            return _err("DATASET_NOT_LOADED",
+                        "Không tìm thấy file dating_app_behavior_dataset.csv. "
+                        "Vui lòng đặt file CSV vào thư mục gốc dự án.")
+
+        # Kiểm tra max_distance_km
         if not isinstance(max_distance_km, (int, float)):
             return _err("INVALID_DISTANCE", "max_distance_km phải là số nguyên dương.")
         max_distance_km = int(max_distance_km)
         if max_distance_km <= 0:
-            return _err("INVALID_DISTANCE", f"max_distance_km phải > 0 (nhận được: {max_distance_km}).")
+            return _err("INVALID_DISTANCE",
+                        f"max_distance_km phải > 0 (nhận được: {max_distance_km}).")
 
-        # --- Kiểm tra hồ sơ người dùng ---
-        requester = _get_visible_profile(user_id)
+        # Kiểm tra user_id
+        requester = _PROFILES.get(user_id)
         if requester is None:
-            return _err("PROFILE_NOT_FOUND", f"Không tìm thấy hồ sơ '{user_id}'.")
-        if not requester.get("profile_visible", False):
-            return _err("PROFILE_HIDDEN", f"Hồ sơ '{user_id}' đang ở chế độ ẩn và không thể tìm kiếm.")
+            return _err("PROFILE_NOT_FOUND",
+                        f"Không tìm thấy hồ sơ '{user_id}'. "
+                        f"Mã hợp lệ có dạng U0001–U{len(_PROFILES):04d}.")
 
-        requester_km = requester.get("_location_km", 0)
-
-        # --- Lọc ứng viên ---
+        # Lọc ứng viên
         matches = []
         for cid, candidate in _PROFILES.items():
-            # Bỏ qua chính mình
             if cid == user_id:
                 continue
-            # Bỏ qua hồ sơ ẩn
-            if not candidate.get("profile_visible", False):
+            if not _is_location_compatible(requester, candidate, max_distance_km):
                 continue
-            # Kiểm tra khoảng cách
-            dist = abs(candidate.get("_location_km", 0) - requester_km)
-            if dist > max_distance_km:
-                continue
-            # Tính điểm sơ bộ (không cần toàn bộ công thức)
-            result = _compute_compatibility_score(requester, candidate)
+            result = _compute_compatibility(requester, candidate)
             matches.append({
                 "user_id": cid,
-                "display_name": candidate.get("display_name", ""),
-                "distance_km": dist,
+                "location_type": candidate.get("location_type", ""),
+                "interests": candidate.get("interests", [])[:3],
+                "app_usage_time_label": candidate.get("app_usage_time_label", ""),
                 "preliminary_score": result["score"],
             })
 
         if not matches:
-            return _err(
-                "NO_MATCHES_FOUND",
-                f"Không tìm thấy ứng viên phù hợp trong bán kính {max_distance_km} km cho hồ sơ '{user_id}'."
-            )
+            return _err("NO_MATCHES_FOUND",
+                        f"Không tìm thấy ứng viên phù hợp trong bán kính {max_distance_km}km "
+                        f"cho hồ sơ '{user_id}'.")
 
-        # Sắp xếp theo điểm sơ bộ giảm dần
+        # Sắp xếp theo điểm giảm dần, trả về top 10
         matches.sort(key=lambda x: x["preliminary_score"], reverse=True)
+        top = matches[:10]
 
-        return json.dumps({"status": "success", "matches": matches}, ensure_ascii=False)
+        return json.dumps({
+            "status": "success",
+            "requester_id": user_id,
+            "max_distance_km": max_distance_km,
+            "total_found": len(matches),
+            "matches": top,
+        }, ensure_ascii=False)
 
     except Exception as exc:
         return _err("UNEXPECTED_ERROR", f"Lỗi không mong đợi: {str(exc)}")
@@ -304,131 +335,148 @@ def find_matches(user_id: str, max_distance_km: int) -> str:
 def calculate_compatibility(user_id_1: str, user_id_2: str) -> str:
     """
     Tính điểm và phân tích độ tương thích chi tiết giữa hai hồ sơ.
+    Dữ liệu lấy từ dating_app_behavior_dataset.csv (Kaggle, 50,000 records).
 
     ── Tool Contract ──────────────────────────────────────────
     Name        : calculate_compatibility
-    Purpose     : Dùng sau khi đã có mã hai hồ sơ cụ thể (từ find_matches
-                  hoặc yêu cầu trực tiếp) để phân tích sâu.
-                  KHÔNG dùng để tìm kiếm — hãy dùng find_matches.
-    Input       : user_id_1 (str, required) — mã hồ sơ thứ nhất
-                  user_id_2 (str, required) — mã hồ sơ thứ hai
-    Output      : Chuỗi JSON
-                  • Thành công → {"status":"success","score":int,
-                                  "matching_factors":[str],
-                                  "differences":[str]}
-                    score: 0–100 (điểm tương thích tổng hợp)
-                  • Lỗi       → {"status":"error","error_code":"...","message":"..."}
-    Error cases : Một trong hai user_id không tồn tại, so sánh cùng một
-                  hồ sơ (user_id_1 == user_id_2), hồ sơ ẩn
-    Side effect : Read-only, không thay đổi dữ liệu
-    Safety      : Không raise Exception; mọi lỗi trả về chuỗi JSON lỗi
-    ──────────────────────────────────────────────────────────
+    Purpose     : Phân tích sâu độ tương thích khi đã có mã 2 hồ sơ cụ thể.
+                  KHÔNG dùng để tìm kiếm — dùng find_matches trước.
+    Input       : user_id_1 (str, required) — mã hồ sơ thứ nhất (dạng "U0001")
+                  user_id_2 (str, required) — mã hồ sơ thứ hai  (dạng "U0002")
+    Output      : JSON string
+                  Thành công → {"status":"success","score":int (0-100),
+                                "matching_factors":[str], "differences":[str],
+                                "profiles_summary":{...}}
+                  Lỗi       → {"status":"error","error_code":"...","message":"..."}
+    Error codes : DATASET_NOT_LOADED, PROFILE_NOT_FOUND,
+                  SAME_PROFILE
+    Side effect : Read-only
+    Safety      : Không raise Exception
 
     Công thức tính điểm (cố định, deterministic):
-        Sở thích chung  40% | Mục tiêu mối QH 30%
-        Phong cách sống 20% | Khoảng cách    10%
+        Sở thích chung     40% | Phong cách dùng app 30%
+        Phong cách nhắn tin 20% | Khu vực địa lý     10%
+    ──────────────────────────────────────────────────────────
 
     Example:
-        >>> calculate_compatibility("U001", "U002")
-        '{"status": "success", "score": 82, "matching_factors": [...], ...}'
+        >>> calculate_compatibility("U0001", "U0002")
+        '{"status": "success", "score": 65, "matching_factors": [...], ...}'
 
-        >>> calculate_compatibility("U001", "U999")
+        >>> calculate_compatibility("U0001", "U9999")
         '{"status": "error", "error_code": "PROFILE_NOT_FOUND", ...}'
-
-        >>> calculate_compatibility("U001", "U001")
-        '{"status": "error", "error_code": "SAME_PROFILE", ...}'
     """
     try:
-        # --- Không được so sánh cùng một hồ sơ ---
+        if not _CSV_LOADED:
+            return _err("DATASET_NOT_LOADED",
+                        "Không tìm thấy file dating_app_behavior_dataset.csv.")
+
         if user_id_1 == user_id_2:
-            return _err("SAME_PROFILE", f"Không thể phân tích tương thích giữa một hồ sơ với chính nó ('{user_id_1}').")
+            return _err("SAME_PROFILE",
+                        f"Không thể so sánh hồ sơ '{user_id_1}' với chính nó.")
 
-        # --- Kiểm tra sự tồn tại và visibility ---
-        p1 = _get_visible_profile(user_id_1)
+        p1 = _PROFILES.get(user_id_1)
         if p1 is None:
-            return _err("PROFILE_NOT_FOUND", f"Không tìm thấy hồ sơ '{user_id_1}'.")
-        if not p1.get("profile_visible", False):
-            return _err("PROFILE_HIDDEN", f"Hồ sơ '{user_id_1}' đang ở chế độ ẩn.")
+            return _err("PROFILE_NOT_FOUND",
+                        f"Không tìm thấy hồ sơ '{user_id_1}'.")
 
-        p2 = _get_visible_profile(user_id_2)
+        p2 = _PROFILES.get(user_id_2)
         if p2 is None:
-            return _err("PROFILE_NOT_FOUND", f"Không tìm thấy hồ sơ '{user_id_2}'.")
-        if not p2.get("profile_visible", False):
-            return _err("PROFILE_HIDDEN", f"Hồ sơ '{user_id_2}' đang ở chế độ ẩn.")
+            return _err("PROFILE_NOT_FOUND",
+                        f"Không tìm thấy hồ sơ '{user_id_2}'.")
 
-        # --- Tính điểm ---
-        result = _compute_compatibility_score(p1, p2)
+        result = _compute_compatibility(p1, p2)
 
-        return json.dumps(
-            {
-                "status": "success",
-                "user_id_1": user_id_1,
-                "user_id_2": user_id_2,
-                "score": result["score"],
-                "matching_factors": result["matching_factors"],
-                "differences": result["differences"],
+        # Tóm tắt thông tin công khai của hai hồ sơ
+        def _public(p: dict) -> dict:
+            return {
+                "user_id":            p["user_id"],
+                "gender":             p["gender"],
+                "location_type":      p["location_type"],
+                "education_level":    p["education_level"],
+                "interests":          p["interests"],
+                "app_usage_time_label": p["app_usage_time_label"],
+                "swipe_right_label":  p["swipe_right_label"],
+            }
+
+        return json.dumps({
+            "status":           "success",
+            "user_id_1":        user_id_1,
+            "user_id_2":        user_id_2,
+            "score":            result["score"],
+            "matching_factors": result["matching_factors"],
+            "differences":      result["differences"],
+            "profiles_summary": {
+                user_id_1: _public(p1),
+                user_id_2: _public(p2),
             },
-            ensure_ascii=False,
-        )
+        }, ensure_ascii=False)
 
     except Exception as exc:
         return _err("UNEXPECTED_ERROR", f"Lỗi không mong đợi: {str(exc)}")
 
 
 # ============================================================
-# 🔑 TOOL 3: get_profile  (tùy chọn — dùng để tra thông tin công khai)
+# 🔑 TOOL 3: get_profile
 # ============================================================
 
 def get_profile(user_id: str) -> str:
     """
-    Lấy thông tin công khai của một hồ sơ hẹn hò.
+    Lấy thông tin công khai của một hồ sơ từ CSV.
+    KHÔNG trả về dữ liệu nhạy cảm (không có trong CSV này).
 
     ── Tool Contract ──────────────────────────────────────────
     Name        : get_profile
-    Purpose     : Dùng khi cần xem thông tin cơ bản của một người dùng
-                  trước khi phân tích hoặc gợi ý.
-                  KHÔNG trả về: số điện thoại, địa chỉ nhà, vị trí chính xác.
-    Input       : user_id (str, required) — mã hồ sơ cần tra cứu
-    Output      : Chuỗi JSON
-                  • Thành công → {"status":"success","profile":{...}}
-                    Chỉ các trường công khai: user_id, display_name, age,
-                    city, interests, relationship_goal, lifestyle,
-                    preferred_age_range
-                  • Lỗi       → {"status":"error","error_code":"...","message":"..."}
-    Error cases : user_id không tồn tại, hồ sơ đang ẩn
-    Side effect : Read-only, không thay đổi dữ liệu
-    Safety      : Không raise Exception; mọi lỗi trả về chuỗi JSON lỗi
+    Purpose     : Xem thông tin cơ bản của một người dùng.
+    Input       : user_id (str, required) — dạng "U0001"
+    Output      : JSON string
+                  Thành công → {"status":"success","profile":{...}}
+                    Các trường: user_id, gender, sexual_orientation,
+                    location_type, income_bracket, education_level,
+                    interests, app_usage_time_label, swipe_right_label,
+                    likes_received, mutual_matches, profile_pics_count,
+                    match_outcome
+                  Lỗi → {"status":"error","error_code":"...","message":"..."}
+    Error codes : DATASET_NOT_LOADED, PROFILE_NOT_FOUND
+    Side effect : Read-only
+    Safety      : Không raise Exception
     ──────────────────────────────────────────────────────────
 
     Example:
-        >>> get_profile("U001")
-        '{"status": "success", "profile": {"user_id": "U001", "display_name": "An", ...}}'
+        >>> get_profile("U0001")
+        '{"status": "success", "profile": {"user_id": "U0001", ...}}'
 
-        >>> get_profile("U999")
+        >>> get_profile("U9999")
         '{"status": "error", "error_code": "PROFILE_NOT_FOUND", ...}'
     """
     try:
-        profile = _get_visible_profile(user_id)
+        if not _CSV_LOADED:
+            return _err("DATASET_NOT_LOADED",
+                        "Không tìm thấy file dating_app_behavior_dataset.csv.")
 
+        profile = _PROFILES.get(user_id)
         if profile is None:
-            return _err("PROFILE_NOT_FOUND", f"Không tìm thấy hồ sơ '{user_id}'.")
+            return _err("PROFILE_NOT_FOUND",
+                        f"Không tìm thấy hồ sơ '{user_id}'. "
+                        f"Mã hợp lệ có dạng U0001–U{len(_PROFILES):04d}.")
 
-        if not profile.get("profile_visible", False):
-            return _err("PROFILE_HIDDEN", f"Hồ sơ '{user_id}' đang ở chế độ ẩn và không thể xem.")
-
-        # Chỉ trả về các trường công khai — KHÔNG bao giờ trả về _location_km
-        public_fields = {
-            "user_id":            profile["user_id"],
-            "display_name":       profile["display_name"],
-            "age":                profile["age"],
-            "city":               profile["city"],
-            "interests":          profile["interests"],
-            "relationship_goal":  profile["relationship_goal"],
-            "lifestyle":          profile["lifestyle"],
-            "preferred_age_range": profile["preferred_age_range"],
+        # Chỉ trả về trường công khai — KHÔNG trả về _location_group (internal)
+        public = {
+            "user_id":              profile["user_id"],
+            "gender":               profile["gender"],
+            "sexual_orientation":   profile["sexual_orientation"],
+            "location_type":        profile["location_type"],
+            "income_bracket":       profile["income_bracket"],
+            "education_level":      profile["education_level"],
+            "interests":            profile["interests"],
+            "app_usage_time_label": profile["app_usage_time_label"],
+            "swipe_right_label":    profile["swipe_right_label"],
+            "likes_received":       profile["likes_received"],
+            "mutual_matches":       profile["mutual_matches"],
+            "profile_pics_count":   profile["profile_pics_count"],
+            "match_outcome":        profile["match_outcome"],
         }
 
-        return json.dumps({"status": "success", "profile": public_fields}, ensure_ascii=False)
+        return json.dumps({"status": "success", "profile": public}, ensure_ascii=False)
 
     except Exception as exc:
         return _err("UNEXPECTED_ERROR", f"Lỗi không mong đợi: {str(exc)}")
@@ -439,7 +487,7 @@ def get_profile(user_id: str) -> str:
 # ============================================================
 
 AVAILABLE_TOOLS = {
-    "find_matches":             find_matches,
-    "calculate_compatibility":  calculate_compatibility,
-    "get_profile":              get_profile,
+    "find_matches":            find_matches,
+    "calculate_compatibility": calculate_compatibility,
+    "get_profile":             get_profile,
 }
