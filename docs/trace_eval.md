@@ -7,10 +7,10 @@
 
 | Tiêu chí | Điểm (1-5) | Lý do đánh giá |
 | :--- | :---: | :--- |
-| 🧠 **Multi-step Reasoning** | `4/5` | Cần suy luận từ tra cứu thời tiết đến chọn trang phục. |
-| 🛠️ **Tool Interaction** | `5/5` | Cần tra cứu dữ liệu thời gian thực qua API thời tiết/chuyến bay. |
-| 🔀 **Dynamic Decision** | `4/5` | Kết quả bước trước quyết định hành động bước sau. |
-| ⏳ **Long Horizon** | `3/5` | Quy trình gồm 2-3 bước xử lý ngắn. |
+| 🧠 **Multi-step Reasoning** | `4/5` | Cần find_matches -> Chọn ứng viên -> calculate_compatibility. |
+| 🛠️ **Tool Interaction** | `5/5` |  Kết quả phải lấy từ các tool find_matches và calculate_compatibility. |
+| 🔀 **Dynamic Decision** | `4/5` | Kết quả bước 1 quyết định action tiếp theo. |
+| ⏳ **Long Horizon** | `3/5` | Quy trình thường 2–3 bước, không yêu cầu planning dài hạn. |
 | **TỔNG ĐIỂM FIT** | **16/20** | **KẾT LUẬN: BÀI TOÁN RẤT NÊN DÙNG REACT AGENT!** |
 
 ---
