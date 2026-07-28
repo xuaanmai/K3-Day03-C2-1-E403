@@ -2,6 +2,18 @@
 
 Dataset sử dụng: https://www.kaggle.com/datasets/keyushnisar/dating-app-behavior-dataset
 
+## Chạy giao diện Cupid Agent
+
+Cài dependencies và khởi động UI từ thư mục gốc dự án:
+
+```bash
+python -m pip install -r requirements.txt
+python -m streamlit run src/ui.py
+```
+
+Sau đó mở địa chỉ Streamlit hiển thị trong terminal, mặc định là
+`http://localhost:8501`.
+
 ---
 
 ### 💡 1. LỜI NÓI ĐẦU & NỀN TẢNG LÝ THUYẾT (4 CẤP ĐỘ AI HỘI THOẠI)
