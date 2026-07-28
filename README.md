@@ -1,5 +1,7 @@
 # 🏫 BÀI LAB 3: CHATBOT VS REACT AGENT - TỪ Ý TƯỞNG ĐẾN THỰC THI
 
+Dataset sử dụng: https://www.kaggle.com/datasets/keyushnisar/dating-app-behavior-dataset
+
 ---
 
 ### 💡 1. LỜI NÓI ĐẦU & NỀN TẢNG LÝ THUYẾT (4 CẤP ĐỘ AI HỘI THOẠI)
